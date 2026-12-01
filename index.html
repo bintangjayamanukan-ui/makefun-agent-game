@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PENGUIN SLIDE — a tiny game built from one prompt</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0b1626; height: 100%; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: system-ui, sans-serif; color: #dfe9ff; }
+  canvas { width: min(96vw, 1280px); height: auto; border-radius: 12px; box-shadow: 0 12px 48px rgba(0,0,0,.5); touch-action: none; }
+  p { margin: 12px 0 0; font-size: 15px; opacity: .85; text-align: center; }
+  b { color: #ffd166; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<p><b>SPACE / click / tap</b> to jump &nbsp;·&nbsp; dodge cracks &amp; snowballs, catch fish &nbsp;·&nbsp; <b>R</b> to restart</p>
+<script type="module">
+import { createGame, updateGame, VIEW_W, VIEW_H, GROUND_Y, PENGUIN_X } from './game.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let state = createGame();
+let jumpQueued = false;
+let last = performance.now();
+
+function queueJump() { jumpQueued = true; }
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); queueJump(); }
+  if (e.code === 'KeyR') state = createGame();
+});
+canvas.addEventListener('pointerdown', queueJump);
+
+function drawPenguin(x, y, blink) {
+  if (blink) return;
+  ctx.fillStyle = '#1d2b45'; // body
+  ctx.beginPath(); ctx.ellipse(x, y - 32, 26, 32, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f4f8ff'; // belly
+  ctx.beginPath(); ctx.ellipse(x, y - 24, 16, 22, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1d2b45'; // head
+  ctx.beginPath(); ctx.arc(x + 2, y - 58, 17, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; // eyes
+  ctx.beginPath(); ctx.arc(x + 8, y - 62, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 16, y - 60, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1d2b45';
+  ctx.beginPath(); ctx.arc(x + 9, y - 62, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 17, y - 60, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ff9f1c'; // beak + feet
+  ctx.beginPath(); ctx.moveTo(x + 18, y - 56); ctx.lineTo(x + 30, y - 52); ctx.lineTo(x + 18, y - 48); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x - 8, y - 1, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + 12, y - 1, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+function draw() {
+  const s = state;
+  // Sky.
+  const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+  sky.addColorStop(0, '#7ec8f7'); sky.addColorStop(0.7, '#cfeeff'); sky.addColorStop(1, '#eaf7ff');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // Sun + mountains.
+  ctx.fillStyle = '#ffd166';
+  ctx.beginPath(); ctx.arc(1120, 110, 52, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8fb8dd';
+  ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(220, 380); ctx.lineTo(430, GROUND_Y); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(330, GROUND_Y); ctx.lineTo(620, 330); ctx.lineTo(900, GROUND_Y); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#a8cbe8';
+  ctx.beginPath(); ctx.moveTo(760, GROUND_Y); ctx.lineTo(1020, 410); ctx.lineTo(1280, GROUND_Y); ctx.closePath(); ctx.fill();
+  // Ice.
+  ctx.fillStyle = '#dcefff'; ctx.fillRect(0, GROUND_Y, VIEW_W, VIEW_H - GROUND_Y);
+  ctx.fillStyle = '#b8dcf5'; ctx.fillRect(0, GROUND_Y, VIEW_W, 6);
+  // Snowflakes.
+  ctx.fillStyle = 'rgba(255,255,255,.9)';
+  for (const fl of s.flakes) { ctx.beginPath(); ctx.arc(fl.x, fl.y, fl.s, 0, Math.PI * 2); ctx.fill(); }
+  // Cracks and snowballs.
+  for (const ob of s.obstacles) {
+    if (ob.kind === 'crack') {
+      ctx.fillStyle = '#0b1626';
+      ctx.beginPath();
+      ctx.moveTo(ob.x, GROUND_Y);
+      ctx.lineTo(ob.x + 14, GROUND_Y + 46);
+      ctx.lineTo(ob.x + ob.w - 14, GROUND_Y + 46);
+      ctx.lineTo(ob.x + ob.w, GROUND_Y);
+      ctx.closePath(); ctx.fill();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(ob.x, ob.y - ob.r, ob.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d7e9f7';
+      ctx.beginPath(); ctx.arc(ob.x - 7, ob.y - ob.r - 6, ob.r * 0.45, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Fish.
+  for (const f of s.fishes) {
+    ctx.fillStyle = '#ff9f1c';
+    ctx.beginPath(); ctx.ellipse(f.x, f.y, 20, 11, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(f.x - 18, f.y); ctx.lineTo(f.x - 32, f.y - 10); ctx.lineTo(f.x - 32, f.y + 10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#1d2b45';
+    ctx.beginPath(); ctx.arc(f.x + 9, f.y - 2, 2.5, 0, Math.PI * 2); ctx.fill();
+  }
+  const blink = s.time < s.invulnerableUntil && Math.floor(s.time * 12) % 2 === 0;
+  drawPenguin(PENGUIN_X, s.penguin.y, blink);
+  // HUD.
+  ctx.fillStyle = 'rgba(11,22,38,.75)';
+  ctx.fillRect(18, 18, 250, 64);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 30px system-ui, sans-serif';
+  ctx.fillText('SCORE ' + s.score, 32, 60);
+  ctx.fillStyle = '#ff5d73';
+  for (let i = 0; i < s.lives; i++) {
+    ctx.beginPath(); ctx.arc(1120 + i * 44, 48, 14, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#1d2b45'; ctx.font = 'bold 22px system-ui, sans-serif';
+  ctx.fillText('PENGUIN SLIDE', 1010, 92);
+  if (!s.started) {
+    ctx.fillStyle = 'rgba(11,22,38,.55)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 64px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('PENGUIN SLIDE', VIEW_W / 2, 300);
+    ctx.font = '28px system-ui, sans-serif';
+    ctx.fillText('Press SPACE (or tap) to jump — dodge cracks & snowballs, catch fish!', VIEW_W / 2, 360);
+    ctx.textAlign = 'left';
+  }
+  if (s.gameOver) {
+    ctx.fillStyle = 'rgba(11,22,38,.6)'; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 64px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('GAME OVER', VIEW_W / 2, 300);
+    ctx.font = '32px system-ui, sans-serif';
+    ctx.fillText('Score ' + s.score + '  ·  Fish ' + s.fishCaught + '  ·  Press R to slide again', VIEW_W / 2, 360);
+    ctx.textAlign = 'left';
+  }
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  updateGame(state, dt, { jump: jumpQueued });
+  jumpQueued = false;
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
